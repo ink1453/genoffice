@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
 import react from '@vitejs/plugin-react'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 
@@ -8,6 +10,17 @@ export default defineConfig({
     // to resolve their relative imports at runtime and fail. Bundle those;
     // externalize everything else (Electron, zod, node builtins).
     plugins: [
+      {
+        name: 'mac-pasteboard-helper',
+        buildStart() {
+          if (process.platform !== 'darwin') return
+          mkdirSync('out/native', { recursive: true })
+          execFileSync('clang', [
+            '-arch', 'arm64', '-arch', 'x86_64', '-framework', 'AppKit',
+            'native/mac-copy-png.m', '-o', 'out/native/mac-copy-png',
+          ])
+        },
+      },
       externalizeDepsPlugin({
         exclude: [
           '@genoffice/ai-provider',

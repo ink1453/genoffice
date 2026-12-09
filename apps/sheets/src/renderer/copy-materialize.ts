@@ -17,7 +17,9 @@ import { ISheetClipboardService } from '@univerjs/sheets-ui'
 import { formatAddress } from '@genoffice/xlsx-gateway/domain/cell-address'
 import { FULL_LOAD_MAX_CELLS } from './app-constants'
 import { clipboardField } from './clipboard-tsv'
+import { isGridKeyTarget } from './clear-selection-keyboard'
 import { emitCopyEmf } from './copy-emf'
+import { emitCopyPng } from './copy-png'
 import { t } from './i18n/locale'
 import { ensureLazyRangeLoaded, readCopySourceDirect, type RawCopyCell } from './univer-sync'
 import {
@@ -143,6 +145,7 @@ export function installCopyMaterialize(
   lazyWorkbookRef: { readonly current: LazyWorkbookState | null },
   setMessage: (message: string) => void,
 ): { dispose(): void } {
+  const isMac = typeof window !== 'undefined' && /Mac/.test(window.navigator.platform)
   const clipboardService = runtime.univer.__getInjector().get(ISheetClipboardService) as {
     copy(options?: unknown): Promise<boolean>
     cut(): Promise<boolean>
@@ -163,8 +166,25 @@ export function installCopyMaterialize(
     const outcome = await materializeSelection(runtime, lazyWorkbookRef, setMessage, 'cut')
     return outcome === 'grid' ? originalCut() : false
   }
+  // Excel-style Copy as Picture: an explicit image-only copy for apps that
+  // prefer text when the pasteboard also carries HTML (⌥⌘C).
+  const onKeyDown = (event: KeyboardEvent): void => {
+    if (
+      event.defaultPrevented ||
+      !event.metaKey ||
+      !event.altKey ||
+      event.code !== 'KeyC' ||
+      !isGridKeyTarget(event.target)
+    ) {
+      return
+    }
+    event.preventDefault()
+    emitCopyPng(runtime)
+  }
+  if (isMac) window.addEventListener('keydown', onKeyDown, true)
   return {
     dispose() {
+      if (isMac) window.removeEventListener('keydown', onKeyDown, true)
       clipboardService.copy = originalCopy
       clipboardService.cut = originalCut
     },

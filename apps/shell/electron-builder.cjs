@@ -743,6 +743,7 @@ const config = {
         from: '../sheets/native/xlsx-engine/target/release/xlsx-sidecar',
         to: 'native/xlsx-sidecar',
       },
+      { from: '../sheets/out/native/mac-copy-png', to: 'native/mac-copy-png' },
     ],
   },
   win: {

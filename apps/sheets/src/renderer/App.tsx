@@ -112,6 +112,7 @@ import {
   SheetInterceptorService,
   UniverSheetsCorePreset,
 } from '@univerjs/preset-sheets-core'
+import { ISheetClipboardService } from '@univerjs/preset-sheets-core'
 import UniverPresetSheetsCoreEnUS from '@univerjs/preset-sheets-core/locales/en-US'
 import { UniverSheetsDataValidationPreset } from '@univerjs/preset-sheets-data-validation'
 import UniverPresetSheetsDataValidationEnUS from '@univerjs/preset-sheets-data-validation/locales/en-US'
@@ -439,6 +440,7 @@ import { InsertDeleteCellsDialog } from './InsertDeleteCellsDialog'
 import { runCellsChoice } from './insert-delete-cells'
 import type { CellsMode } from './insert-delete-cells'
 import { installFormatPainter } from './format-painter'
+import { installEditorPaste } from './editor-paste'
 import { installCopyMaterialize } from './copy-materialize'
 import {
   applyPasteSpecial,
@@ -2591,6 +2593,7 @@ export function App({
     const nullResultDisposable = installFormulaNullResultFix(runtime)
     // Copy/cut load their selection into the lazy window first so streamed
     // workbooks don't serialize blanks for never-viewed rows.
+    const editorPaste = /Mac/.test(navigator.platform) ? installEditorPaste(runtime) : undefined
     const copyMaterializeDisposable = installCopyMaterialize(runtime, lazyWorkbookRef, setMessage)
     statusBarStatsFilterRef.current = installStatusBarStatsFilter(
       runtime,
@@ -3401,6 +3404,7 @@ export function App({
         ) {
           return
         }
+        const worksheet = runtime.univerAPI.getActiveWorkbook()?.getSheetBySheetId(params.subUnitId)?.getSheet()
         const recorded =
           event.id === SET_NUMFMT_MUTATION
             ? recordSetNumfmt(state.editJournal, params.subUnitId, params)
@@ -3411,6 +3415,7 @@ export function App({
                   params.subUnitId,
                   params.cellValue,
                   sharedFormulaResolverFor(runtime, params.subUnitId),
+                  (row, column) => worksheet?.getCellRaw(row, column)?.custom?.sourceRichRuns,
                 )
         if (recorded.length === 0) return
         setPendingEdits(journalSize(state.editJournal))
@@ -3823,6 +3828,12 @@ export function App({
           isCellEditing: () => editingCellRef.current,
           cellAtPoint: (x, y) => cellAtClientPoint(runtime, x, y),
           insert: (file, anchor) => handleInsertPictureFile(visualContext(), file, anchor),
+          pasteCopyId: (copyId) => {
+            const service = runtime.univer.__getInjector().get(ISheetClipboardService) as {
+              pasteByCopyId(id: string, pasteType?: 'default-paste'): Promise<boolean>
+            }
+            void service.pasteByCopyId(copyId, 'default-paste')
+          },
         })
       : () => undefined
     // Double-click on a cell picture opens the viewer instead of the editor.
@@ -4054,6 +4065,7 @@ export function App({
       cfFormulaFoldDisposable.dispose()
       cfDisplayKeyDisposable.dispose()
       nullResultDisposable.dispose()
+      editorPaste?.dispose()
       copyMaterializeDisposable.dispose()
       statusBarFileStatsDisposable.dispose()
       statusBarStatsFilterRef.current?.dispose()

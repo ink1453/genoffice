@@ -46,6 +46,15 @@ describe('pickTransferImage', () => {
     expect(pickTransferImage(data)).toBeNull()
   })
 
+  it('leaves a GenOffice copy (copy id plus picture format) to the cell paste', () => {
+    const data = transfer([stringItem('text/plain'), stringItem('text/html'), imageItem()], {
+      'text/plain': '1\t2\n3\t4',
+      'text/html':
+        '<table data-copy-id="genoffice-copy"><tr><td>1</td><td>2</td></tr></table>',
+    })
+    expect(pickTransferImage(data)).toBeNull()
+  })
+
   it('claims a picture copied from an Office app, whose HTML carries the Office namespace', () => {
     const data = transfer([stringItem('text/html'), imageItem()], {
       'text/html':

@@ -1013,6 +1013,18 @@ function cssColor(rgb: string): string {
   return /^(#[0-9a-fA-F]{3,8}|rgba?\([\d ,.%]+\))$/.test(rgb) ? rgb : '#000'
 }
 
+/// Table-only print CSS for a range captured into one clipboard image: the
+/// same cell box rules the print page uses, without the paper/page wrappers.
+export function printTableCss(): string {
+  return `* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; background: #fff; }
+body { font-family: Calibri, 'Helvetica Neue', Arial, ${printCjkFonts(getLang())}, sans-serif; color: #000; }
+table { border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+td, th { padding: 0; border: 0; overflow: hidden; font-size: 11pt; vertical-align: bottom; }
+td .c { display: flex; overflow: hidden; padding: 0 2pt; line-height: 1.2; }
+td .c > span { width: 100%; }`
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   createReadStream,
@@ -206,6 +207,7 @@ import {
   workbookSaveEditsChunkSchema,
   workbookSaveRequestSchema,
   copyEmfRequestSchema,
+  copyPngRequestSchema,
   workbookSlicerStateRequestSchema,
   workbookSlicerStateResultSchema,
   type WorkbookCreateDocumentResult,
@@ -4043,6 +4045,10 @@ export function registerSheetsIpc(): void {
     appendCopyEmfToClipboard(input),
   )
 
+  ipcMain.handle(IPC_CHANNELS.appendCopyPng, (_event, input: unknown) =>
+    appendCopyPngToClipboard(input),
+  )
+
   // one cheap lookup per call: the renderer caches the answer and only then
   // builds the O(cells) copy payload (an unanswered call would walk the
   // selection and ship a multi-MB matrix for nothing off Windows)
@@ -5855,6 +5861,65 @@ async function appendCopyEmfToClipboard(request: unknown): Promise<{ ok: boolean
   if (!helper || !existsSync(helper)) return { ok: false }
   const payload = JSON.stringify(copyEmfRequestSchema.parse(request))
   return await runCopyEmfHelper(helper, payload)
+}
+
+let latestPngRequest = 0
+
+async function appendCopyPngToClipboard(
+  request: unknown,
+): Promise<{ ok: boolean; reason?: string }> {
+  if (process.platform !== 'darwin') return { ok: false, reason: 'platform' }
+  const payload = copyPngRequestSchema.parse(request)
+  if (/<script\b/i.test(payload.html)) return { ok: false, reason: 'unsafe-html' }
+  const serial = ++latestPngRequest
+  const helper = app.isPackaged
+    ? join(process.resourcesPath, 'native', 'mac-copy-png')
+    : join(dirname(dirname(runtime.preloadPath)), 'native', 'mac-copy-png')
+  const stamp = spawnSync(helper, [], { encoding: 'utf8', timeout: 1000 })
+  if (stamp.status !== 0) return { ok: false, reason: 'pasteboard-unavailable' }
+  const window = new BrowserWindow({
+    show: false,
+    width: 1600,
+    height: 1200,
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  })
+  try {
+    await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(payload.html)}`)
+    await window.webContents
+      .executeJavaScript('document.fonts.ready.then(() => true)')
+      .catch(() => undefined)
+    const rect = (await window.webContents.executeJavaScript(
+      `(() => {
+        const table = document.querySelector('table')
+        if (!table) return null
+        const r = table.getBoundingClientRect()
+        return { width: Math.ceil(r.width), height: Math.ceil(r.height) }
+      })()`,
+    )) as { width?: number; height?: number } | null
+    const width = rect?.width ?? 0
+    const height = rect?.height ?? 0
+    if (width < 1 || height < 1 || width > 8192 || height > 8192) {
+      return { ok: false, reason: 'size' }
+    }
+    window.setContentSize(width, height)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const image = await window.webContents.capturePage({ x: 0, y: 0, width, height })
+    if (image.isEmpty()) return { ok: false, reason: 'empty' }
+    if (serial !== latestPngRequest) {
+      return { ok: false, reason: 'clipboard-changed' }
+    }
+    const write = spawnSync(helper, [stamp.stdout.trim()], {
+      input: image.toPNG(), timeout: 2000,
+    })
+    return write.status === 0 ? { ok: true } : { ok: false, reason: 'clipboard-changed' }
+  } finally {
+    if (!window.isDestroyed()) window.destroy()
+  }
 }
 
 async function sha256File(path: string): Promise<string> {

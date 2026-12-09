@@ -1906,6 +1906,7 @@ export function recordSetRangeValues(
   sheetId: string,
   cellValue: unknown,
   resolveSharedFormula?: SharedFormulaResolver,
+  sourceRichRuns?: (row: number, column: number) => readonly WorkbookRichRun[] | undefined,
 ): JournalEntry[] {
   if (typeof cellValue !== 'object' || cellValue === null) return []
   const recorded: JournalEntry[] = []
@@ -1925,7 +1926,7 @@ export function recordSetRangeValues(
           if (materialized) ingest = { ...cell, f: materialized }
         }
       }
-      const entry = mergeIntoJournal(journal, sheetId, row, column, ingest)
+      const entry = mergeIntoJournal(journal, sheetId, row, column, ingest, sourceRichRuns)
       if (entry) recorded.push(entry)
     }
   }
@@ -2035,10 +2036,11 @@ function mergeIntoJournal(
   row: number,
   column: number,
   cell: unknown,
+  sourceRichRuns?: (row: number, column: number) => readonly WorkbookRichRun[] | undefined,
 ): JournalEntry | null {
   let sheetEntries = journal.cells.get(sheetId)
   const previous = sheetEntries?.get(`${row}:${column}`)
-  const entry = mergeCellIntoEntry(previous, row, column, cell)
+  const entry = mergeCellIntoEntry(previous, row, column, cell, sourceRichRuns)
   if (!entry) return null
   if (!sheetEntries) {
     sheetEntries = new Map()
@@ -2053,6 +2055,7 @@ function mergeCellIntoEntry(
   row: number,
   column: number,
   cell: unknown,
+  sourceRichRuns?: (row: number, column: number) => readonly WorkbookRichRun[] | undefined,
 ): JournalEntry | null {
   // A null cell is a full delete: content cleared, style reset to default.
   if (cell === null || cell === undefined) {
@@ -2120,6 +2123,20 @@ function mergeCellIntoEntry(
     }
   }
 
+  // SetStyle mutates live text runs but emits only a cell-style delta.
+  // Start from the authored runs: the canvas may join lines or shrink fonts.
+  if (styleDelta && !('p' in data || 'v' in data || 'f' in data || 'si' in data)) {
+    const font = richFontDelta(styleDelta)
+    if (Object.keys(font).length) {
+      const runs = previous?.hasValue ? previous.rich : sourceRichRuns?.(row, column)
+      if (runs?.length) {
+        rich = runs.map((run) => ({ ...run, ...font }))
+        value = rich.map((run) => run.text).join('')
+        hasValue = true
+      }
+    }
+  }
+
   if (!hasValue && !style && !styleReset) return null
   return {
     row,
@@ -2130,6 +2147,22 @@ function mergeCellIntoEntry(
     ...(style === undefined ? {} : { style }),
     ...(rich === undefined ? {} : { rich }),
     ...(styleReset ? { styleReset: true } : {}),
+  }
+}
+
+function richFontDelta(style: WorkbookStyleEdit): Partial<WorkbookRichRun> {
+  return {
+    ...(style.bold !== undefined && { bold: style.bold }),
+    ...(style.italic !== undefined && { italic: style.italic }),
+    ...(style.strikethrough !== undefined && { strikethrough: style.strikethrough }),
+    ...(style.underline !== undefined && {
+      underline: style.underline,
+      underlineStyle: style.underlineStyle === 'double' ? 'double' : undefined,
+    }),
+    ...(style.fontFamily !== undefined && { family: style.fontFamily }),
+    ...(style.fontSize !== undefined && { size: style.fontSize }),
+    ...(style.fontColor !== undefined && { color: style.fontColor ? resolveStyleColor(style.fontColor) : undefined }),
+    ...(style.vertAlign !== undefined && { vertAlign: style.vertAlign ?? undefined }),
   }
 }
 

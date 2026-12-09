@@ -2276,6 +2276,17 @@ export const copyEmfRequestSchema = z
   .strict()
 export type CopyEmfRequest = z.infer<typeof copyEmfRequestSchema>
 
+/// A copied range rendered as one table image for the macOS clipboard: the
+/// HTML is produced by the print pipeline (one page, fitted to the selection)
+/// macOS Copy as Picture renders one selection as a PNG.
+export const copyPngRequestSchema = z
+  .object({
+    html: z.string().min(1).max(20_000_000),
+    imageOnly: z.literal(true),
+  })
+  .strict()
+export type CopyPngRequest = z.infer<typeof copyPngRequestSchema>
+
 export const workbookSaveRequestSchema = z
   .object({
     sessionId: z.string().uuid(),
@@ -3762,6 +3773,8 @@ export interface DesktopApi {
   /// silent failure without the helper: the EMF is an extra clipboard format,
   /// never a required one.
   appendCopyEmf(request: CopyEmfRequest): Promise<{ ok: boolean }>
+  /// Copy as Picture publishes the rendered PNG while the pasteboard generation matches.
+  appendCopyPng(request: CopyPngRequest): Promise<{ ok: boolean; reason?: string }>
   /** Whether the copy EMF helper can run here; false everywhere but Windows
    *  with the sidecar present, so the renderer skips building the payload. */
   isCopyEmfAvailable(): Promise<boolean>

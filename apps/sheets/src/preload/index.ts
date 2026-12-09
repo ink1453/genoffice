@@ -15,6 +15,7 @@ import type {
   AttachmentMeta,
   AttachmentReadResult,
   CopyEmfRequest,
+  CopyPngRequest,
   DesktopApi,
   McpCommandMessage,
   RecoveryPromptPayload,
@@ -909,6 +910,15 @@ const desktopApi: DesktopApi = {
       ? { ok: true }
       : { ok: false }
   },
+  async appendCopyPng(request) {
+    const validated = parseCopyPngRequest(request)
+    const result: unknown = await ipcRenderer.invoke(IPC_CHANNELS.appendCopyPng, validated)
+    if (!isRecord(result) || typeof result.ok !== 'boolean') return { ok: false }
+    return {
+      ok: result.ok,
+      ...(typeof result.reason === 'string' ? { reason: result.reason } : {}),
+    }
+  },
   async isCopyEmfAvailable() {
     return (await ipcRenderer.invoke(IPC_CHANNELS.copyEmfAvailable)) === true
   },
@@ -964,6 +974,19 @@ const desktopApi: DesktopApi = {
 /// Guards the EMF copy payload: cell text, alignment letters and non-negative
 /// geometry, bounded like the helper's own validation. The EMF is an extra
 /// clipboard format, so a rejected payload simply keeps the copy text-only.
+function parseCopyPngRequest(request: unknown): CopyPngRequest {
+  if (
+    !isRecord(request) ||
+    typeof request.html !== 'string' ||
+    request.html.length === 0 ||
+    request.html.length > 20_000_000
+  ) {
+    throw new Error('Invalid copy-PNG payload.')
+  }
+  if (request.imageOnly !== true) throw new Error('Expected Copy as Picture request.')
+  return { html: request.html, imageOnly: true }
+}
+
 function parseCopyEmfRequest(request: unknown): CopyEmfRequest {
   const bad = (reason: string): Error => new Error(`Invalid copy-EMF payload: ${reason}.`)
   if (!isRecord(request)) throw bad('not an object')

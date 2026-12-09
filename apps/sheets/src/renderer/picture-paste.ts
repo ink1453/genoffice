@@ -62,10 +62,15 @@ export function htmlIsFromExcel(html: string): boolean {
 /// where nothing saves it, and it is gone after the next save.
 export function pickTransferImage(data: TransferLike): File | null {
   if (!transferHasImage(data)) return null
+  const html = data.getData('text/html')
+  // A GenOffice copy carries its own copy id in the HTML. The bitmap beside it
+  // is the clipboard's picture format for other apps (WeChat, chat, CAD); the
+  // same paste back into Sheets must stay an editable cell paste, so the
+  // picture handler yields to Univer's clipboard path.
+  if (/data-copy-id=["'][^"']+["']/.test(html)) return null
   // The engine's Excel markers include the generic Office namespace, and it
   // pastes such HTML itself, never the file: there only a transfer that is a
   // picture (no cells, no text of its own) is claimed.
-  const html = data.getData('text/html')
   if (htmlIsFromExcel(html)) {
     if (/<(table|tr|td|th)\b/i.test(html)) return null
     if (data.getData('text/plain').trim() && !/<img\b/i.test(html)) return null
@@ -115,6 +120,9 @@ export interface PictureTransferHost {
   isCellEditing(): boolean
   cellAtPoint(clientX: number, clientY: number): PictureAnchor | null
   insert(file: File, anchor: PictureAnchor | null): void
+  /// A GenOffice copy carries its copy id beside the bitmap; paste its cells
+  /// from the engine cache instead of letting the bitmap win.
+  pasteCopyId(copyId: string): void
 }
 
 export function installPictureTransfer(
@@ -124,6 +132,14 @@ export function installPictureTransfer(
   const onPaste = (event: ClipboardEvent): void => {
     if (event.defaultPrevented || !event.clipboardData) return
     if (host.isCellEditing() || !isGridKeyTarget(event.target)) return
+    const html = event.clipboardData.getData('text/html')
+    const copyId = /data-copy-id=["']([^"']+)["']/.exec(html)?.[1]
+    if (copyId && transferHasImage(event.clipboardData)) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      host.pasteCopyId(copyId)
+      return
+    }
     const file = pickTransferImage(event.clipboardData)
     if (!file) return
     event.preventDefault()

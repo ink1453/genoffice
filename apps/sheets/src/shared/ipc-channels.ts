@@ -158,4 +158,6 @@ export const IPC_CHANNELS = {
   /** Windows clipboard helper: append the copied range's EMF rendering */
   appendCopyEmf: 'sheets:append-copy-emf',
   copyEmfAvailable: 'sheets:copy-emf-available',
+  /** macOS clipboard: append the copied range's PNG rendering */
+  appendCopyPng: 'sheets:append-copy-png',
 } as const

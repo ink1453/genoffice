@@ -5600,7 +5600,7 @@ export function patchWorksheetRangeInner(
               },
             }
           : {}),
-        ...installCustom(shrinks && typeof displayValue === 'number', effectiveStyle),
+        ...installCustom(shrinks && typeof displayValue === 'number', effectiveStyle, cell.formula ? undefined : cell.rich),
       }
       // Only cells with their own xf override row/col defaults.
       if (effectiveStyle && rowColStyleKeys?.size) {
@@ -8134,8 +8134,10 @@ function applyDxfFormat(
 function installCustom(
   shrink: boolean,
   style: WorkbookCellStyle | undefined,
-): { custom?: Record<string, boolean> } {
+  sourceRichRuns?: readonly WorkbookRichRun[],
+): { custom?: Record<string, unknown> } {
   const custom = {
+    ...(sourceRichRuns?.length ? { sourceRichRuns } : {}),
     ...(shrink ? { [SHRINK_TO_FIT_KEY]: true } : {}),
     ...protectionCustom(style).custom,
   }
